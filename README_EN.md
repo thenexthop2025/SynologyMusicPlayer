@@ -35,7 +35,8 @@ A cross-platform desktop wrapper for Synology Music Player, built with Electron 
 - ✅ Player controls (play/pause/previous/next/seek) guaranteed through both API and injection script dual paths for reliability.
 - ✅ Support for system tray menu (macOS menu bar / Win/Linux system tray) and global media keys, with notifications pushed on track changes.
 - ✅ Settings: NAS address, language (Chinese/English + follow system), notification toggle, media keys, startup behavior, SSL ignore policy, all take effect in real-time.
-- ✅ Automatic session recovery and login state persistence; supports forced reload of Music Player page.
+- ✅ Automatic session recovery, background token refresh, and login state persistence; supports forced reload of Music Player page.
+- ✅ Credentials stored in the system keychain when available, with a per-account encrypted fallback store to keep auto-login working even when Keychain/Keystore access is unavailable.
 
 ## Directory Structure
 

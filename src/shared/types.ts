@@ -11,6 +11,7 @@ export type SessionInfo = {
   baseUrl: string;
   sid: string;
   expiresAt: number;
+  credentialId?: string;
 };
 
 export type ThemePreference = 'system' | 'light' | 'dark';

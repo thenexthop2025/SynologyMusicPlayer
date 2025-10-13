@@ -29,6 +29,8 @@ export interface Translations {
     ignoreCertificateErrors: string;
     sessionExpired: string;
     sessionExpiredMessage: string;
+    restoringSession: string;
+    restoreFailed: string;
     timeoutHint: string;
     errors: {
       invalidRequest: string;
@@ -122,27 +124,29 @@ const translations: Record<Language, Translations> = {
       nasAddressPlaceholder: 'https://your-nas.local:5001',
       account: 'Account',
       password: 'Password',
-    otp: 'OTP',
-    otpOptional: '(optional)',
-    ignoreCertificateErrors: 'Ignore certificate errors',
-    sessionExpired: 'Session ended due to inactivity. Please sign in again.',
-    sessionExpiredMessage: 'Session ended due to inactivity. Please sign in again.',
-    timeoutHint: 'Attempting to connect… will cancel automatically after {seconds}s.',
-    errors: {
-      invalidRequest: 'Unable to reach your Synology NAS. Please confirm the URL is correct and the NAS is online.',
-      authFailed: 'Authentication failed. Please check your username, password, or OTP code.',
-      accountDisabled: 'This account is disabled on the NAS. Contact your administrator.',
-      permissionDenied: 'Permission denied. Verify this account has rights to use Audio Station.',
-      insufficientPrivileges: 'Insufficient privileges for this action. Check NAS permissions.',
-      otpRequired: 'An OTP code is required. Please enter the verification code and try again.',
-      invalidResponse: 'Received an unexpected response from the NAS. Please try again later or contact support.',
-      generic: 'Unable to sign in. Please verify the NAS address and your credentials.',
-      invalidUrl: 'Please enter a valid URL starting with http:// or https://.',
-      missingUsername: 'Username is required.',
-      missingPassword: 'Password is required.',
-      timeout: 'Connection timed out. Please check the network or try again later.'
-    }
-  },
+      otp: 'OTP',
+      otpOptional: '(optional)',
+      ignoreCertificateErrors: 'Ignore certificate errors',
+      sessionExpired: 'Session ended due to inactivity. Please sign in again.',
+      sessionExpiredMessage: 'Session ended due to inactivity. Please sign in again.',
+      restoringSession: 'Restoring your session…',
+      restoreFailed: 'Failed to restore the previous session. Please sign in again.',
+      timeoutHint: 'Attempting to connect… will cancel automatically after {seconds}s.',
+      errors: {
+        invalidRequest: 'Unable to reach your Synology NAS. Please confirm the URL is correct and the NAS is online.',
+        authFailed: 'Authentication failed. Please check your username, password, or OTP code.',
+        accountDisabled: 'This account is disabled on the NAS. Contact your administrator.',
+        permissionDenied: 'Permission denied. Verify this account has rights to use Audio Station.',
+        insufficientPrivileges: 'Insufficient privileges for this action. Check NAS permissions.',
+        otpRequired: 'An OTP code is required. Please enter the verification code and try again.',
+        invalidResponse: 'Received an unexpected response from the NAS. Please try again later or contact support.',
+        generic: 'Unable to sign in. Please verify the NAS address and your credentials.',
+        invalidUrl: 'Please enter a valid URL starting with http:// or https://.',
+        missingUsername: 'Username is required.',
+        missingPassword: 'Password is required.',
+        timeout: 'Connection timed out. Please check the network or try again later.'
+      }
+    },
     networkError: {
       title: 'Connection Error',
       connectionFailed: 'Failed to connect to NAS',
@@ -213,27 +217,29 @@ const translations: Record<Language, Translations> = {
       nasAddressPlaceholder: 'https://your-nas.local:5001',
       account: '账户',
       password: '密码',
-    otp: 'OTP',
-    otpOptional: '(可选)',
-    ignoreCertificateErrors: '忽略证书错误',
-    sessionExpired: '由于不活动，会话已结束。请重新登录。',
-    sessionExpiredMessage: '由于不活动，会话已结束。请重新登录。',
-    timeoutHint: '正在尝试连接…超过 {seconds} 秒将自动取消。',
-    errors: {
-      invalidRequest: '无法连接到您的 Synology NAS，请确认地址填写正确并保证 NAS 在线。',
-      authFailed: '认证失败，请检查用户名、密码或一次性验证码。',
-      accountDisabled: '该账号已在 NAS 上被禁用，请联系管理员。',
-      permissionDenied: '权限不足，请确认该账号有使用 Audio Station 的权限。',
-      insufficientPrivileges: '账号权限不足，请在 NAS 中检查相关设置。',
-      otpRequired: '需要一次性验证码，请输入验证码后重试。',
-      invalidResponse: 'NAS 返回了异常响应，请稍后重试或联系管理员。',
-      generic: '登录失败，请再次确认 NAS 地址和账号信息。',
-      invalidUrl: '请输入以 http:// 或 https:// 开头的有效地址。',
-      missingUsername: '请输入账号。',
-      missingPassword: '请输入密码。',
-      timeout: '连接超时，请检查网络后重试。'
-    }
-  },
+      otp: 'OTP',
+      otpOptional: '(可选)',
+      ignoreCertificateErrors: '忽略证书错误',
+      sessionExpired: '由于不活动，会话已结束。请重新登录。',
+      sessionExpiredMessage: '由于不活动，会话已结束。请重新登录。',
+      restoringSession: '正在恢复上次的会话…',
+      restoreFailed: '未能恢复上次会话，请重新登录。',
+      timeoutHint: '正在尝试连接…超过 {seconds} 秒将自动取消。',
+      errors: {
+        invalidRequest: '无法连接到您的 Synology NAS，请确认地址填写正确并保证 NAS 在线。',
+        authFailed: '认证失败，请检查用户名、密码或一次性验证码。',
+        accountDisabled: '该账号已在 NAS 上被禁用，请联系管理员。',
+        permissionDenied: '权限不足，请确认该账号有使用 Audio Station 的权限。',
+        insufficientPrivileges: '账号权限不足，请在 NAS 中检查相关设置。',
+        otpRequired: '需要一次性验证码，请输入验证码后重试。',
+        invalidResponse: 'NAS 返回了异常响应，请稍后重试或联系管理员。',
+        generic: '登录失败，请再次确认 NAS 地址和账号信息。',
+        invalidUrl: '请输入以 http:// 或 https:// 开头的有效地址。',
+        missingUsername: '请输入账号。',
+        missingPassword: '请输入密码。',
+        timeout: '连接超时，请检查网络后重试。'
+      }
+    },
     networkError: {
       title: '连接错误',
       connectionFailed: '无法连接到 NAS',

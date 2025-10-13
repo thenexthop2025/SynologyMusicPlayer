@@ -34,6 +34,8 @@ function App() {
   const [isApiReady, setIsApiReady] = useState(false);
   const [networkError, setNetworkError] = useState<string>('');
   const [loginCountdown, setLoginCountdown] = useState<number | null>(null);
+  const [isRestoringSession, setIsRestoringSession] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
   const [loginForm, setLoginForm] = useState({
     baseUrl: '',
     username: '',
@@ -48,7 +50,7 @@ function App() {
   const trimmedUsername = loginForm.username.trim();
   const isFormReady =
     isValidSynologyUrl(trimmedBaseUrl) && trimmedUsername.length > 0 && loginForm.password.length > 0;
-  const isLoginDisabled = isLoggingIn || !isFormReady;
+  const isLoginDisabled = isLoggingIn || !isFormReady || isRestoringSession;
 
   useEffect(() => {
     if (loginCountdown === null) {
@@ -197,6 +199,10 @@ function App() {
 
   // Listen for menu events
   useEffect(() => {
+    const resolveReason = (value: unknown): 'startup' | 'refresh' | 'manual' => {
+      return value === 'startup' || value === 'refresh' || value === 'manual' ? value : 'manual';
+    };
+
     const handleOpenSettings = () => {
       setShowSettings(true);
     };
@@ -205,52 +211,78 @@ function App() {
       void handleLogout();
     };
 
+    const handleSessionRestoring = (_event: unknown, reason: unknown) => {
+      const resolved = resolveReason(reason);
+      setIsRestoringSession(true);
+      setRestoreFailed(false);
+    };
+
+    const handleSessionRestored = (_event: unknown, reason: unknown) => {
+      const resolved = resolveReason(reason);
+      console.log('Session restored event received:', resolved);
+      setIsRestoringSession(false);
+      setRestoreFailed(false);
+      if (resolved === 'refresh') {
+        setLoginError(null);
+      }
+    };
+
+    const handleSessionRestoreFailed = (_event: unknown, reason: unknown) => {
+      const resolved = resolveReason(reason);
+      console.log('Session restore failed event received:', resolved);
+      setIsRestoringSession(false);
+      setRestoreFailed(true);
+    };
+
     const handleSessionExpired = (_event: unknown, ...args: unknown[]) => {
       const reason = args[0] as string | undefined;
       console.log('Session expired event received:', reason);
       setSessionReady(false);
       setShowSettings(false);
+      setIsRestoringSession(false);
       if (reason === 'timeout') {
         setLoginError(t.login.sessionExpiredMessage);
       }
     };
 
-  const handleSessionCleared = (_event: unknown, ...args: unknown[]) => {
-    const payload = (args[0] as { language?: Settings['language'] } | undefined) ?? undefined;
-    const resolvedLanguage = payload?.language ?? 'en';
-    setSessionReady(false);
-    setShowSettings(false);
-    setSettings((prev) =>
-      prev
-        ? { ...prev, language: resolvedLanguage }
-        : {
-            baseUrl: '',
-            username: '',
-            ignoreCertificateErrors: false,
-            notifications: true,
-            mediaKeys: true,
-            theme: 'system',
-            language: resolvedLanguage,
-            autoLogoutMinutes: 0,
-            showInTray: true,
-            keepRunningInBackground: true,
-            startMinimized: false,
-            globalShortcuts: {
-              playPause: 'Cmd+Option+P',
-              nextTrack: 'Cmd+Option+Right',
-              previousTrack: 'Cmd+Option+Left'
+    const handleSessionCleared = (_event: unknown, ...args: unknown[]) => {
+      const payload = (args[0] as { language?: Settings['language'] } | undefined) ?? undefined;
+      const resolvedLanguage = payload?.language ?? 'en';
+      setSessionReady(false);
+      setShowSettings(false);
+      setSettings((prev) =>
+        prev
+          ? { ...prev, language: resolvedLanguage }
+          : {
+              baseUrl: '',
+              username: '',
+              ignoreCertificateErrors: false,
+              notifications: true,
+              mediaKeys: true,
+              theme: 'system',
+              language: resolvedLanguage,
+              autoLogoutMinutes: 0,
+              showInTray: true,
+              keepRunningInBackground: true,
+              startMinimized: false,
+              globalShortcuts: {
+                playPause: 'Cmd+Option+P',
+                nextTrack: 'Cmd+Option+Right',
+                previousTrack: 'Cmd+Option+Left'
+              }
             }
-          }
-    );
-    setPlayerState(DEFAULT_PLAYER_STATE);
-    setLoginForm((prev) => ({
-      ...prev,
-      password: '',
-      otpCode: ''
-    }));
-    setNetworkError('');
-    setLoginCountdown(null);
-  };
+      );
+      setPlayerState(DEFAULT_PLAYER_STATE);
+      setLoginForm((prev) => ({
+        ...prev,
+        password: '',
+        otpCode: ''
+      }));
+      setNetworkError('');
+      setLoginCountdown(null);
+      setIsRestoringSession(false);
+      setRestoreFailed(false);
+    };
 
     const handleSessionResetForm = (_event: unknown, ...args: unknown[]) => {
       const payload = args[0] as { baseUrl?: string; username?: string } | undefined;
@@ -264,11 +296,16 @@ function App() {
         password: '',
         otpCode: ''
       }));
+      setIsRestoringSession(false);
+      setRestoreFailed(false);
     };
 
     if (window.electronAPI) {
       window.electronAPI.on('open-settings', handleOpenSettings);
       window.electronAPI.on('logout', handleLogoutEvent);
+      window.electronAPI.on('session-restoring', handleSessionRestoring);
+      window.electronAPI.on('session-restored', handleSessionRestored);
+      window.electronAPI.on('session-restore-failed', handleSessionRestoreFailed);
       window.electronAPI.on('session-expired', handleSessionExpired);
       window.electronAPI.on('session-cleared', handleSessionCleared);
       window.electronAPI.on('session-reset-form', handleSessionResetForm);
@@ -278,12 +315,15 @@ function App() {
       if (window.electronAPI) {
         window.electronAPI.removeListener('open-settings', handleOpenSettings);
         window.electronAPI.removeListener('logout', handleLogoutEvent);
+        window.electronAPI.removeListener('session-restoring', handleSessionRestoring);
+        window.electronAPI.removeListener('session-restored', handleSessionRestored);
+        window.electronAPI.removeListener('session-restore-failed', handleSessionRestoreFailed);
         window.electronAPI.removeListener('session-expired', handleSessionExpired);
         window.electronAPI.removeListener('session-cleared', handleSessionCleared);
         window.electronAPI.removeListener('session-reset-form', handleSessionResetForm);
       }
     };
-  }, []);
+  }, [t.login.sessionExpiredMessage]);
 
   useEffect(() => {
     if (!isApiReady || !window.audioStation) {
@@ -334,6 +374,8 @@ function App() {
 
   useEffect(() => {
     if (sessionReady) {
+      setIsRestoringSession(false);
+      setRestoreFailed(false);
       return;
     }
 
@@ -353,6 +395,9 @@ function App() {
       setLoginError(t.app.applicationErrorDescription);
       return;
     }
+
+    setRestoreFailed(false);
+    setIsRestoringSession(false);
 
     if (!trimmedBaseUrl || !isValidSynologyUrl(trimmedBaseUrl)) {
       setLoginError(t.login.errors.invalidUrl);
@@ -514,6 +559,16 @@ function App() {
   const renderLogin = () => (
     <div className="settings-panel" style={{ maxWidth: 420 }}>
       <h2>{t.login.title}</h2>
+      {isRestoringSession ? (
+        <span className="helper-text" style={{ color: '#0f172a', marginBottom: '8px', display: 'block' }}>
+          {t.login.restoringSession}
+        </span>
+      ) : null}
+      {restoreFailed ? (
+        <span className="helper-text" style={{ color: '#ff8787', marginBottom: '8px', display: 'block' }}>
+          {t.login.restoreFailed}
+        </span>
+      ) : null}
       <div className="settings-item">
         <label>{t.login.nasAddress}</label>
         <input

@@ -1,6 +1,6 @@
 {
   "name": "synology-music-player",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
   "description": "Cross-platform desktop client for Synology Music Player with enhanced system integration.",
   "author": "Albert",
@@ -104,7 +104,12 @@
               "NSIncludesSubdomains": true
             }
           }
-        }
+        },
+        "NSLocalNetworkUsageDescription": "Synology Music Player 需要访问局域网以连接您的 NAS 服务器。",
+        "NSBonjourServices": [
+          "_http._tcp",
+          "_https._tcp"
+        ]
       }
     },
     "win": {

@@ -6,11 +6,10 @@ import * as electron from 'electron';
 const { app, BrowserWindow, BrowserView, ipcMain, Tray, Menu, nativeImage, Notification, globalShortcut } = electron;
 import Store from 'electron-store';
 import fetch, { Headers, RequestInit } from 'node-fetch';
-import keytar from 'keytar';
-
 import { IPC_CHANNELS, PlayerControlAction, PlayerState } from '../shared/ipc';
 import { LoginPayload, SessionInfo, Settings, SettingsUpdate } from '../shared/types';
 import { getTrayTranslations, getMenuTranslations } from './i18n';
+import { CredentialManager } from './credentials';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PRELOAD_DEV_PATH = path.join(__dirname, '../../dist/preload/preload.js');
@@ -19,7 +18,6 @@ const PRELOAD_PATH = PRELOAD_DEV_PATH;
 const RENDERER_DEV_URL = 'http://localhost:5173';
 const RENDERER_HTML_PATH = path.join(__dirname, '../../dist/renderer/index.html');
 const KEYCHAIN_SERVICE = 'SynologyAudioStationDesktop';
-const KEYCHAIN_ACCOUNT = 'default';
 
 const DEFAULT_SETTINGS: Settings = {
   baseUrl: '',
@@ -493,7 +491,9 @@ class AppController {
   });
 
   private client = new AudioStationClient();
+  private credentials = new CredentialManager(KEYCHAIN_SERVICE);
   private autoLogoutTimer: NodeJS.Timeout | null = null;
+  private sessionRefreshTimer: NodeJS.Timeout | null = null;
 
   private async tryExecutePlayerScript(action: PlayerControlAction['type']): Promise<boolean> {
     if (!this.audioView) {
@@ -525,6 +525,13 @@ class AppController {
     }
   }
 
+  private clearSessionRefreshTimer() {
+    if (this.sessionRefreshTimer) {
+      clearTimeout(this.sessionRefreshTimer);
+      this.sessionRefreshTimer = null;
+    }
+  }
+
   private scheduleAutoLogout() {
     this.clearAutoLogoutTimer();
 
@@ -543,6 +550,97 @@ class AppController {
     }, minutes * 60_000);
   }
 
+  private scheduleSessionRefresh(session?: SessionInfo) {
+    this.clearSessionRefreshTimer();
+
+    const activeSession = session ?? this.store.get('session');
+    if (!activeSession?.expiresAt) {
+      return;
+    }
+
+    const now = Date.now();
+    const refreshLeadMs = 2 * 60_000; // attempt refresh 2 minutes before expiry
+    const targetAt = Math.max(activeSession.expiresAt - refreshLeadMs, now + 15_000);
+    const delay = targetAt - now;
+
+    if (!Number.isFinite(delay) || delay <= 0) {
+      void this.refreshSessionWithStoredCredentials({ reason: 'refresh', forceLoad: false });
+      return;
+    }
+
+    this.sessionRefreshTimer = setTimeout(() => {
+      void this.refreshSessionWithStoredCredentials({ reason: 'refresh', forceLoad: false });
+    }, delay);
+  }
+
+  private async refreshSessionWithStoredCredentials(options: {
+    reason: 'startup' | 'refresh' | 'manual';
+    forceLoad: boolean;
+  }): Promise<boolean> {
+    const session = this.store.get('session');
+    if (!session) {
+      console.log('[Session] No stored session to refresh');
+      return false;
+    }
+
+    this.window?.webContents.send('session-restoring', options.reason);
+
+    const credentialId =
+      session.credentialId ??
+      CredentialManager.createCredentialId(session.baseUrl, session.username);
+
+    const password = await this.credentials.retrieve(credentialId);
+    if (!password) {
+      console.log('[Session] Stored credentials missing, skipping refresh');
+      this.window?.webContents.send('session-restore-failed', options.reason);
+      return false;
+    }
+
+    try {
+      console.log(
+        '[Session] Refreshing session via stored credentials. Reason:',
+        options.reason,
+        'URL:',
+        session.baseUrl
+      );
+      const refreshed = await this.client.login({
+        baseUrl: session.baseUrl,
+        username: session.username,
+        password,
+        ignoreCertificateErrors: this.getSettings().ignoreCertificateErrors
+      });
+
+      const refreshedWithCredential: SessionInfo = {
+        ...refreshed,
+        credentialId
+      };
+      this.store.set('session', refreshedWithCredential);
+      this.client.setSession(refreshedWithCredential);
+      this.scheduleSessionRefresh(refreshedWithCredential);
+      if (options.forceLoad) {
+        await this.loadAudioStationView(true);
+      } else {
+        await this.setupWebViewSession();
+      }
+      if (options.reason === 'startup') {
+        this.scheduleAutoLogout();
+      }
+      this.window?.webContents.send('session-restored', options.reason);
+      return true;
+    } catch (error) {
+      console.error('[Session] Automatic refresh failed', error);
+      if (options.reason !== 'startup') {
+        // Let renderer know so user can reauthenticate manually
+        this.window?.webContents.send('session-expired', 'credentials');
+      }
+      this.store.delete('session');
+      this.clearSessionRefreshTimer();
+      this.clearAutoLogoutTimer();
+      this.window?.webContents.send('session-restore-failed', options.reason);
+      return false;
+    }
+  }
+
   private async performLogout(options: {
     reason: 'manual' | 'timeout' | 'credentials';
     clearCredentials: boolean;
@@ -550,9 +648,11 @@ class AppController {
     notifyRenderer?: boolean;
   }) {
     this.clearAutoLogoutTimer();
+    this.clearSessionRefreshTimer();
 
     await this.forcePausePlayback();
 
+    const previousSession = this.store.get('session');
     try {
       this.client.logout();
     } catch (error) {
@@ -567,9 +667,19 @@ class AppController {
 
     if (options.clearCredentials) {
       try {
-        await keytar.deletePassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+        const credentialId =
+          previousSession?.credentialId ??
+          (previousSession
+            ? CredentialManager.createCredentialId(
+                previousSession.baseUrl,
+                previousSession.username
+              )
+            : null);
+        if (credentialId) {
+          await this.credentials.clear(credentialId);
+        }
       } catch (error) {
-        console.error('Failed to delete password from keytar', error);
+        console.error('Failed to delete stored credentials', error);
       }
     }
 
@@ -1157,8 +1267,13 @@ class AppController {
 
   private registerIpc() {
     ipcMain.handle(IPC_CHANNELS.LOGIN, async (_event, payload: LoginPayload) => {
+      const credentialId = CredentialManager.createCredentialId(payload.baseUrl, payload.username);
       const session = await this.client.login(payload);
-      await keytar.setPassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, payload.password);
+      const sessionWithCredential: SessionInfo = {
+        ...session,
+        credentialId
+      };
+      await this.credentials.persist(credentialId, payload.password);
 
       // Auto-detect if this is a local/private IP and should ignore certificate errors
       const isLocalUrl = /^(https?:\/\/)?(localhost|127\.0\.0\.1|192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[0-1])\.)/.test(payload.baseUrl);
@@ -1172,9 +1287,10 @@ class AppController {
         ignoreCertificateErrors: shouldIgnoreCert
       };
       this.store.set('settings', nextSettings);
-      this.store.set('session', session);
-      this.client.setSession(session);
+      this.store.set('session', sessionWithCredential);
+      this.client.setSession(sessionWithCredential);
       this.client.setIgnoreCertificateErrors(shouldIgnoreCert);
+      this.scheduleSessionRefresh(sessionWithCredential);
 
       await this.loadAudioStationView();
       this.scheduleAutoLogout();
@@ -1424,38 +1540,21 @@ class AppController {
   }
 
   private async restoreSession() {
-    const session = this.store.get('session');
-    if (!session) {
+    const existingSession = this.store.get('session');
+    if (!existingSession) {
       console.log('No saved session found');
       return;
     }
 
     console.log('Found saved session, attempting to restore...');
-    const password = await keytar.getPassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
-    if (!password) {
-      console.log('No saved password found');
-      return;
-    }
-
-    try {
-      console.log('Attempting to restore session for:', session.username, 'at', session.baseUrl);
-      const refreshed = await this.client.login({
-        baseUrl: session.baseUrl,
-        username: session.username,
-        password,
-        ignoreCertificateErrors: this.getSettings().ignoreCertificateErrors
-      });
-      this.store.set('session', refreshed);
-      console.log('Session restored successfully, loading Audio Station view...');
-      // Force load the Audio Station view when restoring session
-      await this.loadAudioStationView(true);
-      this.scheduleAutoLogout();
-    } catch (error) {
-      console.error('Auto login failed', error);
-      // Clear the invalid session
-      this.store.delete('session');
-      console.log('Cleared invalid session');
-      // Force the renderer to show login screen
+    const restored = await this.refreshSessionWithStoredCredentials({
+      reason: 'startup',
+      forceLoad: true
+    });
+    if (restored) {
+      console.log('Session restored successfully');
+    } else {
+      console.log('Session restore failed, notifying renderer');
       this.window?.webContents.send('session-expired');
     }
   }
@@ -1823,9 +1922,15 @@ class AppController {
 
     ipcMain.handle('settings/logout', async () => {
       console.log('Settings window: Logout requested');
+      const session = this.store.get('session');
       this.client.logout();
       this.store.delete('session');
-      await keytar.deletePassword(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
+      if (session) {
+        const credentialId =
+          session.credentialId ??
+          CredentialManager.createCredentialId(session.baseUrl, session.username);
+        await this.credentials.clear(credentialId);
+      }
       this.settingsWindow?.close();
     });
   }
